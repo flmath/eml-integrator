@@ -247,6 +247,73 @@ fn test_dlx_exact_cover_tiling_optimality() {
     let v_orig = e2.eval_complex(z).unwrap();
     let v_eml = r2.dag.eval_complex(r2.root, z).unwrap();
     assert!(v_orig.sub(v_eml).norm() < 1e-12);
+
+    // 3. `Expr::Pow` recursive DLX tiling (no silent orphan-column fallback!):
+    //    `(exp(x) - log(x))**2` tiles `exp(x) - log(x)` to 1-gate `eml(x, x)` and squares it in strictly fewer gates than naive `compile_expr`.
+    let e3 = parse_expr("(exp(x) - log(x))**2", InputFormat::SymPy).unwrap();
+    let r3 = synthesize_eml_dlx(&e3);
+    let mut naive3 = EmlDag::new();
+    let n3_root = naive3.compile_expr(&e3);
+    assert!(
+        r3.dag.dag_gate_count(r3.root) < naive3.dag_gate_count(n3_root),
+        "Expected DLX on Pow `{}` ({} gates) < naive ({} gates)",
+        e3,
+        r3.dag.dag_gate_count(r3.root),
+        naive3.dag_gate_count(n3_root)
+    );
+    assert!(e3.eval_complex(z).unwrap().sub(r3.dag.eval_complex(r3.root, z).unwrap()).norm() < 1e-11);
+
+    // 4. Commutative `Add` DLX Exact-Cover pairing across arbitrary summand permutations:
+    //    `-log(x) + 1 + exp(x) - log(x**2) + E` pairs `(exp(x), -log(x)) -> eml(x, x)` and `(E, -log(x^2)) -> eml(1, x^2)`!
+    let e4 = parse_expr("-log(x) + 1 + exp(x) - log(x**2) + E", InputFormat::SymPy).unwrap();
+    let r4 = synthesize_eml_dlx(&e4);
+    let mut naive4 = EmlDag::new();
+    let n4_root = naive4.compile_expr(&e4);
+    assert!(
+        r4.dag.dag_gate_count(r4.root) < naive4.dag_gate_count(n4_root),
+        "Expected commutative DLX Add pairing ({} gates) < naive ({} gates)",
+        r4.dag.dag_gate_count(r4.root),
+        naive4.dag_gate_count(n4_root)
+    );
+    assert!(e4.eval_complex(z).unwrap().sub(r4.dag.eval_complex(r4.root, z).unwrap()).norm() < 1e-11);
+
+    // 5. Large >100-op expression with repeated subtrees (CSE memoization + compositional DLX without 96-op bailout):
+    let big_src = "((exp(x) - log(x))**3 + exp(exp(x))/x) / (1 + (exp(x) - log(x))**2) + (E - log(1 + (exp(x) - log(x))**2)) - (1 - log(x + (exp(x) - log(x))**2))";
+    let e5 = parse_expr(big_src, InputFormat::SymPy).unwrap();
+    let r5 = synthesize_eml_dlx(&e5);
+    let mut naive5 = EmlDag::new();
+    let n5_root = naive5.compile_expr(&e5);
+    assert!(
+        r5.dag.dag_gate_count(r5.root) < naive5.dag_gate_count(n5_root),
+        "Expected compositional + CSE DLX ({} gates) < naive ({} gates)",
+        r5.dag.dag_gate_count(r5.root),
+        naive5.dag_gate_count(n5_root)
+    );
+    // Verify pointwise equivalence on both real `x = 1.4` and complex neighborhood `z = 1.4 + 0.05i`
+    for z_pt in [Complex64::new(1.4, 0.0), Complex64::new(1.4, 0.01)] {
+        let vo = e5.eval_complex(z_pt).unwrap();
+        let vd = r5.dag.eval_complex(r5.root, z_pt).unwrap();
+        assert!(
+            vo.sub(vd).norm() < 1e-10,
+            "e5 mismatch at {:?}: orig={:?}, dlx={:?}",
+            z_pt,
+            vo,
+            vd
+        );
+    }
+
+    // 6. Strip-safe complex subtraction in DLX `SubGeneral` (`|Im| > pi` does NOT wrap modulo `2*pi*i`!):
+    let e6 = parse_expr("Log[4*I*(x + 1)^2 - 1] + Sqrt[-4 - 4*I]*x", InputFormat::Mathematica).unwrap();
+    let r6 = synthesize_eml_dlx(&e6);
+    let z6 = Complex64::new(0.41, 1e-5);
+    let v6_orig = e6.eval_complex(z6).unwrap();
+    let v6_dlx = r6.dag.eval_complex(r6.root, z6).unwrap();
+    assert!(
+        v6_orig.sub(v6_dlx).norm() < 1e-10,
+        "Strip-safe DLX mismatch on |Im| > pi: orig={:?}, dlx={:?}",
+        v6_orig,
+        v6_dlx
+    );
 }
 
 #[test]

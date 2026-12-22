@@ -1,5 +1,5 @@
 use eml_integrator::ast::Expr;
-use eml_integrator::eml::EmlDag;
+use eml_integrator::dlx::synthesize_eml_dlx;
 use eml_integrator::num::Complex64;
 use eml_integrator::parser::{parse_expr, InputFormat};
 use eml_integrator::{integrate_str, IntegrationReport};
@@ -186,16 +186,17 @@ fn test_charlwood_all_50_problems_integrate_and_match_reference() {
             );
         }
 
-        // 3. Compile `anti_expr` into an Odrzywolek EML DAG `{1, x, eml}` and verify directly
-        //    that the pure `{1, x, eml}` DAG's derivative equals `f(z)` at every sample point!
-        let mut dag = EmlDag::new();
-        let root = dag.compile_expr_strip_safe(&anti_expr);
+        // 3. Synthesize `anti_expr` into a minimal-gate Odrzywolek EML DAG `{1, x, eml}` via Knuth's DLX
+        //    (`synthesize_eml_dlx`) and verify directly that the DLX-synthesized EML DAG's derivative equals `f(z)`!
+        let dlx_res = synthesize_eml_dlx(&anti_expr);
+        let dag = &dlx_res.dag;
+        let root = dlx_res.root;
         for &xv in domain {
             let z_off = Complex64::new(xv, 1e-5);
             let fz = f.eval_complex(z_off).unwrap();
             let _v_dag = dag.eval_complex(root, z_off).unwrap_or_else(|| {
                 panic!(
-                    "EML DAG eval returned None on Charlwood #{} at z={:?} for expr={}",
+                    "DLX EML DAG eval returned None on Charlwood #{} at z={:?} for expr={}",
                     id,
                     z_off,
                     anti_expr.to_mathematica()
@@ -207,7 +208,7 @@ fn test_charlwood_all_50_problems_integrate_and_match_reference() {
             let d_err = d_eml.sub(fz).norm();
             assert!(
                 d_err < 1e-4 * (1.0 + fz.norm()),
-                "EML DAG derivative mismatch on Charlwood #{} at z={:?}: d_eml={:?}, f={:?}, err={}",
+                "DLX EML DAG derivative mismatch on Charlwood #{} at z={:?}: d_eml={:?}, f={:?}, err={}",
                 id,
                 z_off,
                 d_eml,

@@ -119,9 +119,9 @@ $$
 
 without the $5\times$–$10\times$ gate explosion of naive macro expansion, [`src/dlx.rs`](../src/dlx.rs) formulates EML code generation as a **minimum-cost 0-1 Exact Cover problem**:
 
-- Every primitive `Exp`, `Ln`, and `Sub` node in the lowered antiderivative AST is a primary column.
-- Multi-operator EML idioms (`eml(A, B) = exp(A) - ln(B)` covering 3 columns at cost 1; `eml(eml(A, B), 1) = exp(exp(A))/B` covering 4 columns at cost 2; `eml(1, B) = e - ln(B)` at cost 1, etc.) form candidate rows in a **4-way toroidal doubly linked list (`DlxSolver`)**.
-- Algorithm X with Minimum-Remaining-Values (MRV) column selection and branch-and-bound pruning finds the minimum-gate EML circuit tiling.
+- **Two-Level DLX Exact-Cover Synthesis:** First runs `DlxSolver` on $m$-term commutative `Add` groups (`pair_add_summands_dlx`) to pair $+\exp(A)$ with $-\ln(B)$ across arbitrary permutations, then tiles every primitive `Exp`, `Ln`, and `Sub` column in compositional $\le 40$-operator chunks (with recursive `Pow` tiling and reference-counted CSE DAG memoization so shared subexpressions are tiled once).
+- Multi-operator EML idioms (`eml(A, B) = exp(A) - ln(B)` covering 3 columns at cost 1; `eml(eml(A, B), 1) = exp(exp(A))/B` covering 4 columns at cost 2; `eml(1, B) = e - ln(B)` at cost 1, etc.) form candidate rows in a **4-way toroidal doubly linked list (`DlxSolver`)**, while complex subtractions use $e^2$-strip scaling (`sub_complex_safe`) so $\lvert \operatorname{Im}(B) \rvert > \pi$ never wraps modulo $2\pi i$.
+- Algorithm X with Minimum-Remaining-Values (MRV) column selection and branch-and-bound pruning finds the minimum-gate EML circuit tiling across expressions of arbitrary size (verified directly on all 50 Charlwood antiderivatives).
 
 ---
 
